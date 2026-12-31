@@ -54,7 +54,7 @@ export const App = () => {
 
 	const touchRef = React.useRef<Touch | undefined>(undefined);
 
-	const onMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
+	const onPointerDown = (event: React.MouseEvent<HTMLDivElement>) => {
 		const tileNumber = getTileNumber(event);
 		if (touchRef.current != null) {
 			clearTimeout(touchRef.current.timeoutId);
@@ -77,7 +77,7 @@ export const App = () => {
 		touchRef.current = touch;
 	};
 
-	const onMouseUp = (event: React.MouseEvent<HTMLDivElement>) => {
+	const onPointerUp = (event: React.MouseEvent<HTMLDivElement>) => {
 		const tileNumber = getTileNumber(event);
 		const touch = touchRef.current;
 		if (touch != null) {
@@ -104,8 +104,8 @@ export const App = () => {
 							(state >> 1) & 0x1 && 'alt',
 							'scaled',
 						)}
-						onMouseDown={onMouseDown}
-						onMouseUp={onMouseUp}
+						onPointerDown={onPointerDown}
+						onPointerUp={onPointerUp}
 						data-number={number}
 						key={number}
 					>
