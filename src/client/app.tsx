@@ -19,30 +19,78 @@ if (rawLoadedGrid != null) {
 	}
 }
 
+const saveGrid = (grid: Grid) =>
+	localStorage.setItem('numbers_game_grid', JSON.stringify(grid));
+
 export const App = () => {
 	const [grid, setGrid] = React.useState<Grid>(initialGrid);
 
-	const onClickTile = (event: React.MouseEvent<HTMLDivElement>) => {
-		event.preventDefault();
-		const number = Number(event.currentTarget.dataset.number);
-		const { button } = event;
-
-		setGrid((grid) => {
-			const newGrid = [...grid];
-			if (button === 0) {
-				newGrid[number] ^= 0x1;
-			} else if (button === 2) {
-				newGrid[number] ^= 0x2;
-			}
-			localStorage.setItem('numbers_game_grid', JSON.stringify(newGrid));
-			return newGrid;
-		});
+	const toggleNumber = (
+		grid: Grid,
+		number: number,
+		bitMask: number,
+	): Grid => {
+		const newGrid = [...grid];
+		newGrid[number] ^= bitMask;
+		saveGrid(newGrid);
+		return newGrid;
 	};
 
 	const onClear = () => {
 		const newGrid = makeGrid();
 		setGrid(newGrid);
-		localStorage.setItem('numbers_game_grid', JSON.stringify(newGrid));
+		saveGrid(newGrid);
+	};
+
+	type Touch = {
+		timeoutId: number;
+		number: number;
+		finished: boolean;
+	};
+
+	const getTileNumber = (event: React.MouseEvent<HTMLDivElement>): number => {
+		return Number(event.currentTarget.dataset.number);
+	};
+
+	const touchRef = React.useRef<Touch | undefined>(undefined);
+
+	const onMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
+		const tileNumber = getTileNumber(event);
+		if (touchRef.current != null) {
+			clearTimeout(touchRef.current.timeoutId);
+			touchRef.current = undefined;
+		}
+		const complete = function (this: Touch) {
+			setGrid((grid) => {
+				const newGrid = toggleNumber(grid, this.number, 0x2);
+				saveGrid(newGrid);
+				return newGrid;
+			});
+			this.finished = true;
+		};
+		const touch: Touch = {
+			number: tileNumber,
+			timeoutId: 0,
+			finished: false,
+		};
+		touch.timeoutId = window.setTimeout(complete.bind(touch), 500);
+		touchRef.current = touch;
+	};
+
+	const onMouseUp = (event: React.MouseEvent<HTMLDivElement>) => {
+		const tileNumber = getTileNumber(event);
+		const touch = touchRef.current;
+		if (touch != null) {
+			clearTimeout(touch.timeoutId);
+			if (touch.number === tileNumber && !touch.finished) {
+				setGrid((grid) => {
+					const newGrid = toggleNumber(grid, tileNumber, 0x1);
+					saveGrid(newGrid);
+					return newGrid;
+				});
+			}
+			touchRef.current = undefined;
+		}
 	};
 
 	return (
@@ -56,8 +104,8 @@ export const App = () => {
 							(state >> 1) & 0x1 && 'alt',
 							'scaled',
 						)}
-						onClick={onClickTile}
-						onContextMenu={onClickTile}
+						onMouseDown={onMouseDown}
+						onMouseUp={onMouseUp}
 						data-number={number}
 						key={number}
 					>

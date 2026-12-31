@@ -1,0 +1,10 @@
+{
+    "include": ["."],
+    "compilerOptions": {
+        "module": "nodenext",
+        "moduleResolution": "nodenext",
+        "types": ["./modules.d.ts"],
+        "lib": ["dom"],
+        "jsx": "react"
+    }
+}

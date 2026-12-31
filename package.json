@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "build": "pnpm vite build && cp dist/src/client/index.html index.html && cp -r dist/assets assets"
+    "build": "vite build"
   },
   "keywords": [],
   "author": "",
