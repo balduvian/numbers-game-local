@@ -1,116 +1,152 @@
 import * as React from 'react';
 import './app.css';
 import { clsx } from 'clsx';
+import * as database from './database.js';
+import { Grid, Tile, Game } from './types.js';
 
-type Grid = number[];
+database.get();
 
-const makeGrid = (): Grid => Array.from(new Array(100), () => 0);
+const produceToggleMarkTile = (grid: Grid, number: number): Grid => {
+	const newGrid = [...grid];
+	const newTile = { ...newGrid[number] };
+	newTile.isMarked = !newTile.isMarked;
+	newGrid[number] = newTile;
+	return newGrid;
+};
 
-const rawLoadedGrid = localStorage.getItem('numbers_game_grid');
-let initialGrid: Grid = makeGrid();
-if (rawLoadedGrid != null) {
-	try {
-		const loadedGrid = JSON.parse(rawLoadedGrid) as Grid;
-		for (let i = 0; i < 100; ++i) {
-			initialGrid[i] = loadedGrid[i];
-		}
-	} catch (ex) {
-		console.error('Failed to load localstorage', ex);
-	}
-}
+const produceUnfindTile = (grid: Grid, number: number): Grid => {
+	const newGrid = [...grid];
+	newGrid[number] = {
+		...newGrid[number],
+		imageKey: undefined,
+		isFound: false,
+		timestamp: undefined,
+	};
+	return newGrid;
+};
 
-const saveGrid = (grid: Grid) =>
-	localStorage.setItem('numbers_game_grid', JSON.stringify(grid));
+const produceFindTile = (
+	grid: Grid,
+	number: number,
+	imageKey: string,
+): Grid => {
+	const newGrid = [...grid];
+	newGrid[number] = {
+		...newGrid[number],
+		imageKey,
+		isFound: true,
+		timestamp: Date.now(),
+	};
+	return newGrid;
+};
+
+const getTileNumber = (event: React.PointerEvent<HTMLDivElement>): number => {
+	return Number(event.currentTarget.dataset.number);
+};
+
+const useImageUrl = (imageKey: string | undefined): string | undefined => {
+	const [blob, setBlob] = React.useState<Blob | undefined>(undefined);
+	const [imageUrl, setImageUrl] = React.useState<string | undefined>(
+		undefined,
+	);
+
+	React.useEffect(() => {
+		if (imageKey == null) return setBlob(undefined);
+		database
+			.get()
+			.then((db) => database.getImage(db, imageKey))
+			.then((blob) => setBlob(blob));
+	}, [imageKey]);
+
+	React.useEffect(() => {
+		if (blob == null) return;
+		const imageUrl = URL.createObjectURL(blob);
+		setImageUrl(imageUrl);
+		return () => {
+			setImageUrl(undefined);
+			URL.revokeObjectURL(imageUrl);
+		};
+	}, [blob]);
+
+	return imageUrl;
+};
 
 export const App = () => {
-	const [grid, setGrid] = React.useState<Grid>(initialGrid);
+	const [game, setGame] = React.useState<Game>(database.loadGame);
+	const [focusNumber, setFocusNumber] = React.useState<number | undefined>(
+		undefined,
+	);
 
-	const toggleNumber = (
-		grid: Grid,
-		number: number,
-		bitMask: number,
-	): Grid => {
-		const newGrid = [...grid];
-		newGrid[number] ^= bitMask;
-		saveGrid(newGrid);
-		return newGrid;
+	const onClear = async () => {
+		const newGame = database.createNewGame();
+		setGame(newGame);
+		database.saveGame(newGame);
+		database.clearImages(await database.get());
 	};
 
-	const onClear = () => {
-		const newGrid = makeGrid();
-		setGrid(newGrid);
-		saveGrid(newGrid);
-	};
+	const focusTile = focusNumber == null ? undefined : game.grid[focusNumber];
 
-	type Touch = {
-		timeoutId: number;
-		number: number;
-		finished: boolean;
-	};
-
-	const getTileNumber = (event: React.MouseEvent<HTMLDivElement>): number => {
-		return Number(event.currentTarget.dataset.number);
-	};
-
-	const touchRef = React.useRef<Touch | undefined>(undefined);
-
-	const onPointerDown = (event: React.MouseEvent<HTMLDivElement>) => {
-		const tileNumber = getTileNumber(event);
-		if (touchRef.current != null) {
-			clearTimeout(touchRef.current.timeoutId);
-			touchRef.current = undefined;
-		}
-		const complete = function (this: Touch) {
-			setGrid((grid) => {
-				const newGrid = toggleNumber(grid, this.number, 0x2);
-				saveGrid(newGrid);
-				return newGrid;
+	const onSnap = () => {
+		if (focusNumber == null || focusTile == null) return;
+		const input = document.createElement('input');
+		input.type = 'file';
+		input.accept = 'image/*';
+		input.capture = 'environment';
+		input.onchange = async () => {
+			const file = input.files?.item(0);
+			if (file == null) return;
+			const imageKey = database.createImageKey();
+			await database.saveImage(await database.get(), imageKey, file);
+			setGame((game) => {
+				const newGame = {
+					...game,
+					grid: produceFindTile(game.grid, focusNumber, imageKey),
+				};
+				database.saveGame(newGame);
+				return newGame;
 			});
-			this.finished = true;
 		};
-		const touch: Touch = {
-			number: tileNumber,
-			timeoutId: 0,
-			finished: false,
-		};
-		touch.timeoutId = window.setTimeout(complete.bind(touch), 500);
-		touchRef.current = touch;
+		input.click();
 	};
 
-	const onPointerUp = (event: React.MouseEvent<HTMLDivElement>) => {
-		const tileNumber = getTileNumber(event);
-		const touch = touchRef.current;
-		if (touch != null) {
-			clearTimeout(touch.timeoutId);
-			if (touch.number === tileNumber && !touch.finished) {
-				setGrid((grid) => {
-					const newGrid = toggleNumber(grid, tileNumber, 0x1);
-					saveGrid(newGrid);
-					return newGrid;
-				});
+	const onDiscard = () => {
+		if (focusNumber == null || focusTile == null) return;
+		setGame((game) => {
+			const newGame = {
+				...game,
+				grid: produceUnfindTile(game.grid, focusNumber),
+			};
+			const { imageKey } = focusTile;
+			if (imageKey != null) {
+				database.get().then((db) => database.deleteImage(db, imageKey));
 			}
-			touchRef.current = undefined;
-		}
+			database.saveGame(newGame);
+			return newGame;
+		});
 	};
+
+	const onBlur = (event: React.PointerEvent<HTMLDivElement>) => {
+		if (event.target !== event.currentTarget) return;
+		setFocusNumber(undefined);
+	};
+
+	const onFocus = (event: React.PointerEvent<HTMLDivElement>) => {
+		setFocusNumber(getTileNumber(event));
+	};
+
+	const imageUrl = useImageUrl(focusTile?.imageKey);
 
 	return (
 		<div className="layout">
 			<div className="numbers-grid">
-				{grid.map((state, number) => (
-					<div
-						className={clsx(
-							'tile',
-							state & 0x1 && 'marked',
-							(state >> 1) & 0x1 && 'alt',
-							'scaled',
-						)}
-						onPointerDown={onPointerDown}
-						onPointerUp={onPointerUp}
-						data-number={number}
+				{game.grid.map((tile, number) => (
+					<Tile
+						number={number}
+						tile={tile}
+						setGame={setGame}
+						onFocus={onFocus}
 						key={number}
-					>
-						<span>{number}</span>
-					</div>
+					/>
 				))}
 			</div>
 			<div className="bottom-bar">
@@ -118,6 +154,124 @@ export const App = () => {
 					<span>Clear</span>
 				</div>
 			</div>
+			{focusTile != null && (
+				<div onPointerUp={onBlur} className="overlay">
+					<div className="modal">
+						<span>{focusNumber}</span>
+						{imageUrl == null ? <div /> : <img src={imageUrl} />}
+						<div
+							className="tile fixed"
+							onClick={focusTile.isFound ? onDiscard : onSnap}
+						>
+							<span>
+								{focusTile.isFound ? 'Discard' : 'Snap'}
+							</span>
+						</div>
+					</div>
+				</div>
+			)}
 		</div>
 	);
+};
+
+const Tile = ({
+	tile,
+	number,
+	setGame,
+	onFocus,
+}: {
+	tile: Tile;
+	number: number;
+	setGame: React.Dispatch<React.SetStateAction<Game>>;
+	onFocus: (event: React.PointerEvent<HTMLDivElement>) => void;
+}) => {
+	const onPress = (event: React.PointerEvent<HTMLDivElement>) => {
+		onFocus(event);
+	};
+
+	const onLongPress = () => {
+		setGame((game) => {
+			const newGame = {
+				...game,
+				grid: produceToggleMarkTile(game.grid, number),
+			};
+			database.saveGame(newGame);
+			return newGame;
+		});
+	};
+
+	const { onPointerDown, onPointerUp } = useLongPress({
+		onPress,
+		onLongPress,
+	});
+
+	const imageUrl = useImageUrl(tile.imageKey);
+
+	return (
+		<div
+			className={clsx(
+				'tile',
+				'scaled',
+				tile.isFound && 'found',
+				tile.isMarked && 'alt',
+			)}
+			onPointerDown={onPointerDown}
+			onPointerUp={onPointerUp}
+			data-number={number}
+			style={{
+				backgroundImage:
+					imageUrl == null ? undefined : `url(${imageUrl})`,
+			}}
+		>
+			<span>{number}</span>
+		</div>
+	);
+};
+
+type Touch = {
+	timeoutId: number;
+	finished: boolean;
+};
+
+const useLongPress = ({
+	onPress,
+	onLongPress,
+}: {
+	onPress: (event: React.PointerEvent<HTMLDivElement>) => void;
+	onLongPress: (event: React.PointerEvent<HTMLDivElement>) => void;
+}): {
+	onPointerDown: React.PointerEventHandler;
+	onPointerUp: React.PointerEventHandler;
+} => {
+	const touchRef = React.useRef<Touch | undefined>(undefined);
+
+	const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+		if (touchRef.current != null) {
+			clearTimeout(touchRef.current.timeoutId);
+			touchRef.current = undefined;
+		}
+		const complete = function (this: Touch) {
+			onLongPress(event);
+			this.finished = true;
+		};
+		const touch: Touch = {
+			timeoutId: 0,
+			finished: false,
+		};
+		touch.timeoutId = window.setTimeout(complete.bind(touch), 500);
+		touchRef.current = touch;
+	};
+
+	const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+		const touch = touchRef.current;
+		if (touch != null) {
+			clearTimeout(touch.timeoutId);
+			if (!touch.finished) {
+				onPress(event);
+			}
+			touchRef.current = undefined;
+		}
+	};
+
+	return { onPointerDown, onPointerUp };
 };
